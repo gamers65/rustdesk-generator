@@ -482,6 +482,7 @@ jobs:
           sha256sum ../../SignOutput/rustdesk-*.msi
 
       - name: Build pre-built MSI template
+        if: env.ITDISTR_BUILD != 'true'
         # Two things this works around: preprocess.py rewrites res/msi in place, so the
         # tree is reset around this second variant; and it locates the app as
         # <app-name>.exe inside the dist, so the dist copy is renamed to match.
@@ -522,6 +523,7 @@ jobs:
           rm -r -fo ./rustdesk-msi-template
 
       - name: Upload unsigned msi template
+        if: env.ITDISTR_BUILD != 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: rustdesk-unsigned-msi-template-${{ matrix.job.arch }}
