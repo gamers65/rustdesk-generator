@@ -1,19 +1,38 @@
 from pathlib import Path
 import base64, json, os, shutil
 root = Path("custom-config")
+payload = base64.b64decode((root / "custom.txt").read_bytes())[64:]
+config = json.loads(payload)
+app = config.get("app-name")
+if app == "SPP_RDESK":
+    assets = Path(__file__).parent / "spp"
+    logos = root / "logos"
+    logos.mkdir(exist_ok=True)
+    incoming = config.get("conn-type") == "incoming"
+    locked = config.get("disable-settings") == "Y"
+    profile = "disable_all" if incoming else ("disable_settings" if locked else "enable_settings")
+    logo = assets / ("icon.png" if incoming else "logo.png")
+    for filename in ("logo.png", "logo_light.png", "logo_dark.png"):
+        shutil.copyfile(logo, logos / filename)
+    for filename in ("icon.png", "icon.ico"):
+        shutil.copyfile(assets / filename, logos / filename)
+    with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
+        f.write("SPP_PROFILE=" + profile + "\n")
+    print("Selected SPP artwork:", profile)
 ico = root / "logos/icon.ico"
 if ico.is_file():
     for target in ("res/icon.ico", "flutter/windows/runner/resources/app_icon.ico"):
         shutil.copyfile(ico, target)
-payload = base64.b64decode((root / "custom.txt").read_bytes())[64:]
-if json.loads(payload).get("app-name") == "RDESK_ITDISTR":
+if app in ("RDESK_ITDISTR", "SPP_RDESK"):
+    with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
+        f.write("BRAND_APP=" + app + "\n")
     def patch(path, pairs):
         p = Path(path)
         text = p.read_text(encoding="utf-8")
         for old, new in pairs:
             if old not in text:
                 raise ValueError(f"{path}: missing {old}")
-            text = text.replace(old, new)
+            text = text.replace(old, new.replace("RDESK_ITDISTR", app))
         p.write_text(text, encoding="utf-8")
     patch("libs/portable/build.rs", [('res.set_icon("../../res/icon.ico")',
         'res.set_icon("../../res/icon.ico").set("CompanyName", "ITDISTR.RU").set("ProductName", "RDESK_ITDISTR").set("FileDescription", "RDESK_ITDISTR")')])
@@ -67,7 +86,7 @@ Widget loadPowered(BuildContext context) {
 """
     licence = Path("LICENCE").read_text(encoding="utf-8")
     assert "'''" not in licence
-    common.write_text(body[:start] + widget.replace("__REV__",sha).replace("__LICENSE__",licence) + body[end:], encoding="utf-8")
+    common.write_text(body[:start] + widget.replace("RDESK_ITDISTR", app).replace("__REV__",sha).replace("__LICENSE__",licence) + body[end:], encoding="utf-8")
     patch("flutter/lib/desktop/pages/desktop_setting_page.dart", [
         ("launchUrlString('https://rustdesk.com');", "launchUrlString('https://itdistr.ru/');"),
         ("              Container(\n                decoration: const BoxDecoration(color: Color(0xFF2c8cff)),",
