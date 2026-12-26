@@ -26,3 +26,50 @@ if json.loads(payload).get("app-name") == "RDESK_ITDISTR":
         ('"https://github.com/rustdesk/rustdesk"', '"https://itdistr.ru/"')])
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
         f.write("ITDISTR_BUILD=true\n")
+
+    # Keep notices accessible even in the incoming-only edition without Settings.
+    import re
+    sha = os.environ["GITHUB_SHA"]
+    assert re.fullmatch("[0-9a-f]{40}", sha)
+    common = Path("flutter/lib/common.dart")
+    body = common.read_text(encoding="utf-8")
+    start = body.index("Widget loadPowered(BuildContext context) {")
+    end = body.index("\n}", start) + 2
+    widget = r"""
+Widget loadPowered(BuildContext context) {
+  return InkWell(
+    onTap: () {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Лицензия и исходный код'),
+          content: SizedBox(width: 520, child: SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const SelectableText('RustDesk · Copyright © 2026 Purslane Tech Pte. Ltd.\n'
+                'RDESK_ITDISTR · изменения и оформление © 2026 ITDISTR.RU\n'
+                'Изменено 26.12.2026. Программа распространяется без гарантий. '
+                'Вы можете изменять и распространять её на условиях GNU AGPL v3.'),
+              TextButton(onPressed: () { launchUrl(Uri.parse('https://github.com/gamers65/rustdesk-generator/blob/__REV__/ITDISTR-SOURCE.md')); },
+                child: const Text('Исходный код и инструкции по сборке')),
+              const ExpansionTile(title: Text('GNU AGPL v3'), children: [
+                SelectableText(r'''__LICENSE__''')
+              ])
+            ]),
+          )),
+          actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Закрыть'))],
+        ),
+      );
+    },
+    child: const Padding(padding: EdgeInsets.symmetric(vertical: 5),
+      child: Text('Лицензия и исходный код', style: TextStyle(fontSize: 12, decoration: TextDecoration.underline))),
+  );
+}
+"""
+    licence = Path("LICENCE").read_text(encoding="utf-8")
+    assert "'''" not in licence
+    common.write_text(body[:start] + widget.replace("__REV__",sha).replace("__LICENSE__",licence) + body[end:], encoding="utf-8")
+    patch("flutter/lib/desktop/pages/desktop_setting_page.dart", [
+        ("launchUrlString('https://rustdesk.com');", "launchUrlString('https://itdistr.ru/');"),
+        ("              Container(\n                decoration: const BoxDecoration(color: Color(0xFF2c8cff)),",
+         "              loadPowered(context),\n              Container(\n                decoration: const BoxDecoration(color: Color(0xFF007BFF)),"),
+        (r"Purslane Tech Pte. Ltd.\n$license",r"ITDISTR.RU — модификации и оформление\n$license")])
