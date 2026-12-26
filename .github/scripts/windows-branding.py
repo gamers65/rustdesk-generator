@@ -12,10 +12,11 @@ if app == "SPP_RDESK":
     locked = config.get("disable-settings") == "Y"
     profile = "disable_all" if incoming else ("disable_settings" if locked else "enable_settings")
     logo = assets / ("icon.png" if incoming else "logo.png")
-    for filename in ("logo.png", "logo_light.png", "logo_dark.png"):
-        shutil.copyfile(logo, logos / filename)
-    for filename in ("icon.png", "icon.ico"):
-        shutil.copyfile(assets / filename, logos / filename)
+    if not (root / "profile-assets").exists():
+        for filename in ("logo.png", "logo_light.png", "logo_dark.png"):
+            shutil.copyfile(logo, logos / filename)
+        for filename in ("icon.png", "icon.ico"):
+            shutil.copyfile(assets / filename, logos / filename)
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
         f.write("SPP_PROFILE=" + profile + "\n")
     print("Selected SPP artwork:", profile)

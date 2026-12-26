@@ -18,6 +18,11 @@ mkdir -p "${OUTPUT_DIR}/logos"
 # Fetch build config (custom.txt, public key, logo list)
 CONFIG_RESPONSE=$(curl -fsS -H "X-Build-Token: ${BUILD_TOKEN}" "${CONFIG_URL}")
 
+# A per-build snapshot must never fall back to a different customer.
+if printf '%s' "$CONFIG_RESPONSE" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("profileAssets") else 1)'; then
+  touch "$OUTPUT_DIR/profile-assets"
+fi
+
 # Extract custom.txt content
 CUSTOM_TXT=$(echo "${CONFIG_RESPONSE}" | python3 -c "import json,sys; sys.stdout.write(json.load(sys.stdin).get('customTxt',''))")
 if [ -n "${CUSTOM_TXT}" ]; then
@@ -47,4 +52,9 @@ if [ -n "${LOGOS}" ]; then
   done
 else
   echo "No logos to download"
+fi
+if [ -f "$OUTPUT_DIR/profile-assets" ]; then
+  for f in icon.ico icon.png logo.png logo_dark.png logo_light.png; do
+    test -s "$OUTPUT_DIR/logos/$f" || { echo "Missing profile image: $f" >&2; exit 1; }
+  done
 fi
