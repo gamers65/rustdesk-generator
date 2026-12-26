@@ -3,7 +3,7 @@ import base64, json, os, shutil
 root = Path("custom-config")
 ico = root / "logos/icon.ico"
 if ico.is_file():
-    for target in ("res/icon.ico", "flutter/windows/runner/resources/app_icon.ico", "res/msi/Package/Resources/icon.ico"):
+    for target in ("res/icon.ico", "flutter/windows/runner/resources/app_icon.ico"):
         shutil.copyfile(ico, target)
 payload = base64.b64decode((root / "custom.txt").read_bytes())[64:]
 if json.loads(payload).get("app-name") == "RDESK_ITDISTR":
