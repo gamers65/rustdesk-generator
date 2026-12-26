@@ -392,7 +392,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p console-dmg
-          cp "rustdesk-${VERSION}-${ARCH}.dmg" console-dmg/
+          cp "rustdesk-${VERSION}-${{ matrix.job.arch }}.dmg" console-dmg/
           bash generator-scripts/.github/scripts/upload-artifacts.sh \
             "${{ inputs.backend-url }}" \
             "${{ inputs.build-token }}" \
