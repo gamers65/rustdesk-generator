@@ -69,7 +69,7 @@ env:
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   VCPKG_CMAKE_VERSION: "4.3.0"
   ARMV7_VCPKG_COMMIT_ID: "6f29f12e82a8293156836ad81cc9bf5af41fe836" # 2025.01.13, got "/opt/artifacts/vcpkg/vcpkg: No such file or directory" with latest version
-  VERSION: "1.5.3"
+  VERSION: "1.5.5"
   NDK_VERSION: "r28c"
   #signing keys env variable checks
   ANDROID_SIGNING_KEY: "${{ secrets.ANDROID_SIGNING_KEY }}"
@@ -80,6 +80,8 @@ jobs:
   generate-bridge:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     uses: ./.github/workflows/bridge.yml
+    with:
+      rustdesk-version: '1.5.5'
 
   build-rustdesk-android:
     needs: [generate-bridge]
@@ -185,18 +187,14 @@ jobs:
             perl -i -pe "s|5Qbwsde3unUcJBtrx9ZkvUmwFNoExHzpryHuPUdqlWM=|${PUBKEY}|g" src/common.rs
             echo "Injected public key into src/common.rs"
           fi
-          if bash generator-scripts/.github/scripts/restore-template.sh \
-            "${{ env.VERSION }}" "android" "${{ matrix.job.arch }}" ./template-cache; then
-            echo "SKIP_BUILD=true" >> "$GITHUB_ENV"
-          else
-            echo "SKIP_BUILD=false" >> "$GITHUB_ENV"
-          fi
+          python3 generator-scripts/.github/scripts/mobile-branding.py android
+          echo "SKIP_BUILD=false" >> "$GITHUB_ENV"
 
       - name: Rename custom.txt to databk.txt in source
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.backend-url != '' }}
         shell: bash
         run: |
-          find . -name "custom.txt" -type f | while read -r f; do
+          find . -not -path "./custom-config/*" -name "custom.txt" -type f | while read -r f; do
             dir=$(dirname "$f")
             mv "$f" "$dir/databk.txt"
           done
@@ -319,7 +317,7 @@ jobs:
           path: ./target/${{ matrix.job.target }}/release/liblibrustdesk.so
 
       - name: Upload template to Release
-        if: ${{ github.event_name == 'workflow_dispatch' && env.SKIP_BUILD != 'true' }}
+        if: false
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -336,6 +334,7 @@ jobs:
         run: |
           ASSETS_DIR="./flutter/assets"
           mkdir -p "${ASSETS_DIR}"
+          test -s ./custom-config/custom.txt
           if [ -f ./custom-config/custom.txt ]; then
             cp ./custom-config/custom.txt "${ASSETS_DIR}/databk.txt"
             echo "Injected databk.txt"
