@@ -22,6 +22,6 @@ if [ "${#FILES_ARGS[@]}" -eq 0 ]; then
   exit 0
 fi
 
-curl -fsS -X POST "${BACKEND_URL}/upload" \
+curl -fsS --retry 3 --retry-all-errors --retry-delay 10 --connect-timeout 30 -X POST "${BACKEND_URL}/upload" \
   -H "X-Build-Token: ${BUILD_TOKEN}" \
   "${FILES_ARGS[@]}"
