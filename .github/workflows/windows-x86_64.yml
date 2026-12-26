@@ -157,7 +157,7 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.backend-url != '' }}
         shell: bash
         run: |
-          find . -name "custom.txt" -type f | while read -r f; do
+          find . -not -path "./custom-config/*" -name "custom.txt" -type f | while read -r f; do
             dir=$(dirname "$f")
             mv "$f" "$dir/databk.txt"
           done
@@ -401,10 +401,9 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.backend-url != '' }}
         shell: bash
         run: |
-          if [ -f ./custom-config/custom.txt ]; then
-            cp ./custom-config/custom.txt ./rustdesk/databk.txt
-            echo "Injected databk.txt"
-          fi
+          test -s ./custom-config/custom.txt || { echo "Missing signed client configuration" >&2; exit 1; }
+          cp ./custom-config/custom.txt ./rustdesk/databk.txt
+          echo "Injected databk.txt"
           ASSETS_DIR="./rustdesk/data/flutter_assets/assets"
           mkdir -p "${ASSETS_DIR}"
           for LOGO in ./custom-config/logos/*; do
