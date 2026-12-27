@@ -115,7 +115,7 @@ class _ProfileUpdates with WidgetsBindingObserver {
       final available = RegExp(r'^rustdesk-(\d+\.\d+\.\d+)(?:-|\.)').firstMatch(file)?.group(1);
       if (available == null) throw const FormatException();
       stage = 'dialog';
-      if (serial <= (_meta['serial'] as int) || _older(available)) {
+      if (!_isNewerRelease(available, serial)) {
         if (manual) await dialog('Нет новых обновлений', 'Текущая версия: $_version\nОпубликована: $available');
         return;
       }
@@ -147,12 +147,13 @@ class _ProfileUpdates with WidgetsBindingObserver {
     }
   }
 
-  bool _older(String available) {
+  bool _isNewerRelease(String available, int serial) {
     final current = _version.split('.').map(int.parse).toList();
     final remote = available.split('.').map(int.parse).toList();
     for (var i = 0; i < 3; i++) {
-      if (current[i] != remote[i]) return remote[i] < current[i];
+      if (current[i] != remote[i]) return remote[i] > current[i];
     }
-    return false;
+    // A lower version can be rebuilt after a higher one was published.
+    return serial > (_meta['serial'] as int);
   }
 }
