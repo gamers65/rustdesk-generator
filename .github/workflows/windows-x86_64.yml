@@ -458,7 +458,27 @@ jobs:
           sed -i '/dpiAware/d' res/manifest.xml
           pushd ./libs/portable
           pip3 install -r requirements.txt
-          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/rustdesk.exe
+          # Windows installs the entire payload directory and starts <app-name>.exe.
+          # The self-extractor and MSI must share that exact executable name.
+          entry=rustdesk.exe
+          if [[ "${ITDISTR_BUILD:-}" == true ]]; then
+            case "$BRAND_APP" in
+              RDESK_ITDISTR|SPP_RDESK) entry="$BRAND_APP.exe" ;;
+              *) exit 1 ;;
+            esac
+            mv ../../rustdesk/rustdesk.exe "../../rustdesk/$entry"
+          fi
+          test -s "../../rustdesk/$entry"
+          python3 ./generate.py -f ../../rustdesk/ -o . -e "../../rustdesk/$entry"
+          python3 - "$entry" <<'PY'
+          import sys, pathlib
+          entry = sys.argv[1]
+          blob = pathlib.Path("data.bin").read_bytes()
+          footer = b"rustdesk." + bytes([92]) + entry.encode()
+          assert blob.endswith(footer), "Wrong self-extractor startup path"
+          assert pathlib.Path("../../rustdesk",entry).is_file()
+          print("Validated portable installer entry:",entry)
+          PY
           popd
           mkdir -p ./SignOutput
           mv ./target/release/rustdesk-portable-packer.exe ./SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.exe
@@ -479,7 +499,7 @@ jobs:
         run: |
           pushd ./res/msi
           if ($env:ITDISTR_BUILD -eq 'true') {
-            Rename-Item ../../rustdesk/rustdesk.exe "$($env:BRAND_APP).exe"
+            if (!(Test-Path -LiteralPath "../../rustdesk/$($env:BRAND_APP).exe")) { throw "Missing branded executable" }
             python preprocess.py --arp -d ../../rustdesk --app-name $env:BRAND_APP --manufacturer ITDISTR.RU
           } else {
             python preprocess.py --arp -d ../../rustdesk
