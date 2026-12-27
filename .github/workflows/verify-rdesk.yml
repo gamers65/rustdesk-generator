@@ -1,0 +1,134 @@
+name: RDESK isolated installation QA
+on:
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: Test matrix
+        type: string
+        required: true
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 'gamers65/rustdesk-generator' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.cases) }}
+    name: QA ${{ matrix.profile }} ${{ matrix.format }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    permissions:
+      contents: write
+    env:
+      PROFILE_NAME: ${{ matrix.profile }}
+      FORMAT: ${{ matrix.format }}
+    steps:
+      - name: Fetch verified test pair from unpublished release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PROFILE_NAME" =~ ^[a-z0-9_-]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/499632639" > metadata.json
+          test "$(jq -r .draft metadata.json)" = true
+          item=$(jq -ce --arg n "qa-$PROFILE_NAME.zip" '.assets[]|select(.name==$n)' metadata.json)
+          id=$(jq -r .id <<< "$item")
+          digest=$(jq -r .digest <<< "$item")
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > pair.zip
+          python -c 'import hashlib,sys; assert "sha256:"+hashlib.sha256(open("pair.zip","rb").read()).hexdigest()==sys.argv[1]' "$digest"
+          unzip -q pair.zip -d qa
+      - name: Verify clean install then upgrade on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = if ($env:PROFILE_NAME -in @('windows','incoming')) {'RDESK_ITDISTR'} else {'SPP_RDESK'}
+          $portable = $env:PROFILE_NAME -in @('incoming','disable_all') -and $env:FORMAT -eq 'exe'
+          $installed = Join-Path $env:ProgramFiles "$app\$app.exe"
+          $local = Join-Path $env:LOCALAPPDATA "$app\$app.exe"
+          if (Test-Path $installed) {throw 'Expected isolated runner'}
+          # Keep these test applications offline.
+          $addresses = @([Net.Dns]::GetHostAddresses('mesh.itdistr.ru') | ForEach-Object IPAddressToString)
+          if (!$addresses) {throw 'DNS unavailable'}
+          New-NetFirewallRule -DisplayName 'QA block work server' -Direction Outbound -RemoteAddress $addresses -Action Block | Out-Null
+          Add-Content -LiteralPath "$env:windir\System32\drivers\etc\hosts" -Value "`n127.0.0.1 mesh.itdistr.ru`n::1 mesh.itdistr.ru" -Encoding ascii
+          foreach ($p in @($local,$installed)) {
+            New-NetFirewallRule -DisplayName "QA offline $p" -Direction Outbound -Program $p -Action Block | Out-Null
+          }
+          foreach ($v in '1.5.4','1.5.5') {
+            $source = (Resolve-Path "qa/$v/RDESK.$env:FORMAT").Path
+            if ($env:FORMAT -eq 'msi') {
+              $log = Join-Path $env:RUNNER_TEMP "$v.log"
+              $proc = Start-Process msiexec.exe -ArgumentList "/i `"$source`" /qn /norestart /L*v `"$log`"" -PassThru
+              if (!$proc.WaitForExit(180000)) { throw 'MSI timeout' }
+              if ($proc.ExitCode -notin @(0,3010)) {
+                Select-String -Path $log -Pattern '^Action ended .*Return value 3|^Error [0-9]+' | Select-Object -First 4 | ForEach-Object Line
+                throw "MSI error $($proc.ExitCode)"
+              }
+            } else {
+              $proc=Start-Process $source -ArgumentList '--silent-install' -PassThru
+              if (!$proc.WaitForExit(120000)) {throw 'EXE timeout'}
+            }
+            $target = if ($portable) {$local} else {$installed}
+            for ($i=0;$i -lt 100;$i++) {
+              $version=(Get-Item -LiteralPath $target -ErrorAction SilentlyContinue).VersionInfo.FileVersion
+              $svc=Get-Service -Name $app -ErrorAction SilentlyContinue
+              if ($version -like "$v*" -and ($portable -or $svc.Status -eq 'Running')) {break}
+              Start-Sleep -Seconds 1
+            }
+            Write-Host "QA $env:PROFILE_NAME $env:FORMAT $v installed=$version service=$($svc.Status) portable=$portable"
+            if ($version -notlike "$v*") {throw 'Expected executable/version missing'}
+            if (!(Test-Path (Join-Path (Split-Path $target) 'databk.txt'))) {throw 'Profile missing'}
+            if ($portable) {
+              if ((Test-Path $installed) -or $svc) {throw 'Unexpected persistent installation'}
+            } elseif ($svc.Status -ne 'Running') {throw 'Service not running'}
+            Start-Sleep -Seconds 5
+          }
+      - name: Install DMG and replace app in isolated Applications directory
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(uname -m)" == "${PROFILE_NAME#macos-}" || ("$(uname -m)" == arm64 && "$PROFILE_NAME" == macos-aarch64) ]]
+          dst="$HOME/Applications/RDESK.app"
+          mkdir -p "$HOME/Applications"
+          test ! -e "$dst"
+          for v in 1.5.4 1.5.5;do
+            mount="$RUNNER_TEMP/qa-$v"
+            hdiutil attach "qa/$v/RDESK.dmg" -readonly -nobrowse -mountpoint "$mount"
+            ditto "$mount/RDESK.app" "$HOME/Applications/staged.app"
+            hdiutil detach "$mount"
+            if [[ -d "$dst" ]];then mv "$dst" "$RUNNER_TEMP/old.app";fi
+            mv "$HOME/Applications/staged.app" "$dst"
+            info="$dst/Contents/Info.plist"
+            test "$(plutil -extract CFBundleDisplayName raw "$info")" = RDESK
+            test "$(plutil -extract CFBundleShortVersionString raw "$info")" = "$v"
+            test -s "$dst/Contents/Resources/databk.txt"
+            test -x "$dst/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$info")"
+            codesign --verify --deep "$dst"
+            echo "QA installed RDESK $v"
+          done
+      - name: Install APK then upgrade without downgrade flags
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sudo chmod 666 /dev/kvm
+          sdkmanager 'platform-tools' 'emulator' 'system-images;android-30;google_apis;x86_64' > "$RUNNER_TEMP/sdk.log"
+          echo no | avdmanager create avd -n qa -k 'system-images;android-30;google_apis;x86_64'
+          emulator -avd qa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emu.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 300 adb wait-for-device
+          for i in {1..100}; do if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]];then break;fi;sleep 3;done
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb shell getprop ro.product.cpu.abilist
+          for v in 1.5.4 1.5.5; do
+            adb install -r "qa/$v/RDESK.apk"
+            adb shell dumpsys package com.carriez.flutter_hbb > pkg.txt
+            grep -F "versionName=$v" pkg.txt
+            grep -E 'versionCode=|primaryCpuAbi=' pkg.txt | head -4
+          done
+
