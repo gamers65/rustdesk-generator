@@ -3,6 +3,11 @@ name: Build RustDesk for Android aarch64
 on:
   workflow_call:
     inputs:
+      rustdesk-version:
+        description: 'Stable RustDesk release tag selected by Console'
+        required: false
+        type: string
+        default: '1.5.5'
       build-id:
         description: 'Build UUID used by the console to track this build'
         required: false
@@ -26,6 +31,11 @@ on:
 
   workflow_dispatch:
     inputs:
+      rustdesk-version:
+        description: 'Stable RustDesk release tag selected by Console'
+        required: false
+        type: string
+        default: '1.5.5'
       build-id:
         description: 'Build UUID used by the console to track this build'
         required: true
@@ -69,7 +79,7 @@ env:
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   VCPKG_CMAKE_VERSION: "4.3.0"
   ARMV7_VCPKG_COMMIT_ID: "6f29f12e82a8293156836ad81cc9bf5af41fe836" # 2025.01.13, got "/opt/artifacts/vcpkg/vcpkg: No such file or directory" with latest version
-  VERSION: "1.5.5"
+  VERSION: ${{ inputs.rustdesk-version || '1.5.5' }}
   NDK_VERSION: "r28c"
   #signing keys env variable checks
 
@@ -81,7 +91,7 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     uses: ./.github/workflows/bridge.yml
     with:
-      rustdesk-version: '1.5.5'
+      rustdesk-version: ${{ inputs.rustdesk-version || '1.5.5' }}
 
   build-rustdesk-android:
     needs: [generate-bridge]
