@@ -35,6 +35,29 @@ if app in ("RDESK_ITDISTR", "SPP_RDESK"):
                 raise ValueError(f"{path}: missing {old}")
             text = text.replace(old, new.replace("RDESK_ITDISTR", "RDESK"))
         p.write_text(text, encoding="utf-8")
+    # The Windows home card has its own update check, separate from the feed.
+    patch("src/ui_interface.rs", [('''        let b = crate::platform::windows::get_reg("BuildDate");
+        return crate::BUILD_DATE.cmp(&b).is_gt();''', '''        fn release_version(raw: &str) -> Option<(u32, u32, u32)> {
+            let mut fields = raw.trim().trim_start_matches('v').split('+').next()?.split('.');
+            let version = (fields.next()?.parse().ok()?, fields.next()?.parse().ok()?,
+                           fields.next()?.parse().ok()?);
+            match fields.next() {
+                None => Some(version),
+                Some("0") if fields.next().is_none() => Some(version),
+                _ => None,
+            }
+        }
+        let installed = crate::platform::windows::get_reg("DisplayVersion");
+        if let (Some(candidate), Some(current)) =
+            (release_version(crate::VERSION), release_version(&installed))
+        {
+            if candidate != current {
+                return candidate > current;
+            }
+        }
+        // Keep the original rebuild check for equal versions or legacy installs.
+        let b = crate::platform::windows::get_reg("BuildDate");
+        return crate::BUILD_DATE.cmp(&b).is_gt();''')])
     patch("libs/portable/build.rs", [('res.set_icon("../../res/icon.ico")',
         'res.set_icon("../../res/icon.ico").set("CompanyName", "ITDISTR.RU").set("ProductName", "RDESK_ITDISTR").set("FileDescription", "RDESK_ITDISTR")')])
     patch("flutter/windows/runner/Runner.rc", [
