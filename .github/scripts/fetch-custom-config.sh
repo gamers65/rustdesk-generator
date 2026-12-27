@@ -16,7 +16,7 @@ OUTPUT_DIR="${3:?output-dir required}"
 mkdir -p "${OUTPUT_DIR}/logos"
 
 # Fetch build config (custom.txt, public key, logo list)
-CONFIG_RESPONSE=$(curl -fsS -H "X-Build-Token: ${BUILD_TOKEN}" "${CONFIG_URL}")
+CONFIG_RESPONSE=$(curl -fsS --connect-timeout 20 --max-time 60 --retry 3 --retry-all-errors --retry-delay 4 -H "X-Build-Token: ${BUILD_TOKEN}" "${CONFIG_URL}")
 
 # A per-build snapshot must never fall back to a different customer.
 if printf '%s' "$CONFIG_RESPONSE" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("profileAssets") else 1)'; then
@@ -47,7 +47,7 @@ if [ -n "${LOGOS}" ]; then
   for LOGO in ${LOGOS}; do
     if [[ ! "$LOGO" =~ ^[a-zA-Z0-9_-]+[.](png|ico)$ ]]; then exit 1; fi
     LOGO_URL="${BACKEND_URL}/logo/${LOGO}"
-    curl -fsS -H "X-Build-Token: ${BUILD_TOKEN}" -o "${OUTPUT_DIR}/logos/${LOGO}" "${LOGO_URL}"
+    curl -fsS --connect-timeout 20 --max-time 60 --retry 3 --retry-all-errors --retry-delay 4 -H "X-Build-Token: ${BUILD_TOKEN}" -o "${OUTPUT_DIR}/logos/${LOGO}" "${LOGO_URL}"
     echo "Downloaded logo: ${LOGO}"
   done
 else
