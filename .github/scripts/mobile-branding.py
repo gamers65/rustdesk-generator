@@ -11,6 +11,33 @@ def patch(path, old, new):
     if old not in text: raise RuntimeError(path + ": source changed")
     p.write_text(text.replace(old, new), encoding="utf-8")
 if osname == "android":
+    settings = 'flutter/lib/mobile/pages/settings_page.dart'
+    patch(settings, """                onPressed: (context) async {
+                  await launchUrl(Uri.parse(url));
+                },
+                title: Text('${translate('Version')}: $version'),
+                value: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Text('rustdesk.com',
+                      style: TextStyle(
+                        decoration: TextDecoration.underline,
+                      )),
+                ),
+""", "                title: Text('${translate('Version')}: $version'),\n")
+    patch(settings, """        InkWell(
+            onTap: () async {
+              const url = 'https://rustdesk.com/';
+              await launchUrl(Uri.parse(url));
+            },
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text('rustdesk.com',
+                  style: TextStyle(
+                    decoration: TextDecoration.underline,
+                  )),
+            )),
+""", '')
+    patch(settings, "const url = 'https://rustdesk.com/';\n", '')
     patch("flutter/lib/models/native_model.dart", "customClientConfig: '',", "customClientConfig: isAndroid ? await rootBundle.loadString('assets/databk.txt') : '',")
 for image in assets.glob("*.png"):
     shutil.copyfile(image, Path("flutter/assets") / image.name)
