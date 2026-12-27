@@ -62,15 +62,3 @@ patch("flutter/lib/main.dart", [(": bind.mainGetAppNameSync(),",": 'RDESK',")])
 patch("flutter/lib/mobile/pages/home_page.dart", [("Text(bind.mainGetAppNameSync())","Text('RDESK')")])
 for page in ("desktop/pages/desktop_setting_page","mobile/pages/settings_page"):
     patch("flutter/lib/"+page+".dart", [("translate('About RustDesk')", "translate('About RustDesk').replaceAll(bind.mainGetAppNameSync(), 'RDESK').replaceAll('RustDesk','RDESK')")])
-# Keep only read-only About accessible when full settings are disabled.
-patch("flutter/lib/desktop/pages/desktop_tab_page.dart", [
-    ("tail: Offstage(\n                offstage: bind.isIncomingOnly() || bind.isDisableSettings(),",
-     "tail: (bind.isIncomingOnly() || bind.isDisableSettings()) ? IconButton(icon: const Icon(Icons.info_outline), tooltip: 'О приложении', onPressed: () => showRdeskAbout(context)) : Offstage(\n                offstage: false,")])
-with Path("flutter/lib/desktop/pages/desktop_setting_page.dart").open("a",encoding="utf-8") as out:
-    out.write('''
-void showRdeskAbout(BuildContext context) {
-  showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
-    content:const SizedBox(width:560,height:420,child:_About()),
-    actions:[TextButton(onPressed:()=>Navigator.of(ctx).pop(),child:const Text('Закрыть'))]));
-}
-''')
