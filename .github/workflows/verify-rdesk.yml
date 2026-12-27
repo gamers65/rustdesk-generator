@@ -37,7 +37,7 @@ jobs:
           digest=$(jq -r .digest <<< "$item")
           gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > pair.zip
           python -c 'import hashlib,sys; assert "sha256:"+hashlib.sha256(open("pair.zip","rb").read()).hexdigest()==sys.argv[1]' "$digest"
-          unzip -q pair.zip -d qa
+          python -m zipfile -e pair.zip qa
       - name: Verify clean install then upgrade on Windows
         if: runner.os == 'Windows'
         shell: pwsh
