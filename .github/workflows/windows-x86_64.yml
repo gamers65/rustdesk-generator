@@ -160,7 +160,7 @@ jobs:
           fi
           python3 generator-scripts/.github/scripts/windows-branding.py
           python3 generator-scripts/.github/scripts/profile-update.py
-          if [ ! -f custom-config/logos/icon.ico ] && bash generator-scripts/.github/scripts/restore-template.sh \
+          if [ ! -s custom-config/update.json ] && [ ! -f custom-config/logos/icon.ico ] && bash generator-scripts/.github/scripts/restore-template.sh \
             "${{ env.VERSION }}" "windows" "${{ matrix.job.arch }}" ./template-cache; then
             echo "SKIP_BUILD=true" >> "$GITHUB_ENV"
           else
