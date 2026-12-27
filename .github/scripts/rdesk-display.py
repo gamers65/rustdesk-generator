@@ -62,3 +62,40 @@ patch("flutter/lib/main.dart", [(": bind.mainGetAppNameSync(),",": 'RDESK',")])
 patch("flutter/lib/mobile/pages/home_page.dart", [("Text(bind.mainGetAppNameSync())","Text('RDESK')")])
 for page in ("desktop/pages/desktop_setting_page","mobile/pages/settings_page"):
     patch("flutter/lib/"+page+".dart", [("translate('About RustDesk')", "translate('About RustDesk').replaceAll(bind.mainGetAppNameSync(), 'RDESK').replaceAll('RustDesk','RDESK')")])
+
+# Embed the same defaults as the signed profile before native compilation.
+import base64, json
+from urllib.parse import urlsplit
+
+def embed_server():
+    profile = json.loads(base64.b64decode(Path("custom-config/custom.txt").read_bytes())[64:])
+    settings = {**profile.get("default-settings", {}), **profile.get("override-settings", {})}
+    address = settings["custom-rendezvous-server"]
+    key = settings["key"]
+    api = settings["api-server"].rstrip("/")
+    if not re.fullmatch(r"[a-zA-Z0-9.-]+(?::[0-9]+)?", address):
+        raise ValueError("Invalid rendezvous host")
+    host = urlsplit("//" + address)
+    port = 21116 if host.port is None else host.port
+    if not 3 <= port <= 65532 or len(base64.b64decode(key, validate=True)) != 32:
+        raise ValueError("Invalid port or public key")
+    if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:/[\w./-]*)?", api):
+        raise ValueError("Invalid API URL")
+    config = Path("libs/hbb_common/src/config.rs")
+    common = Path("src/common.rs")
+    for path, replacements in [
+        (config, [('"rs-ny.rustdesk.com"', json.dumps(host.hostname)),
+                  ('"OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw="', json.dumps(key))] +
+                 [(f"pub const {name}_PORT: i32 = {21116+i};", f"pub const {name}_PORT: i32 = {port+i};")
+                  for i,name in enumerate(("RENDEZVOUS","RELAY","WS_RENDEZVOUS","WS_RELAY"))]),
+        (common, [('"https://admin.rustdesk.com".to_owned()', json.dumps(api)+'.to_owned()')])
+    ]:
+        source = path.read_text(encoding="utf-8")
+        for old,new in replacements:
+            if source.count(old) != 1:
+                raise RuntimeError(f"Unexpected RustDesk defaults in {path}")
+            source = source.replace(old,new)
+        path.write_text(source, encoding="utf-8")
+    print("Native RustDesk server defaults verified")
+
+embed_server()
