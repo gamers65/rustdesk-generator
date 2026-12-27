@@ -99,3 +99,57 @@ def embed_server():
     print("Native RustDesk server defaults verified")
 
 embed_server()
+
+# Add a browser-safe alias without changing the app/service identity.
+import sys
+target = sys.argv[1] if len(sys.argv) > 1 else 'windows'
+patch('flutter/lib/common.dart', [
+    ('if (args[0].startsWith(bind.mainUriPrefixSync())) {',
+     'if (args[0].startsWith(bind.mainUriPrefixSync()) || args[0].startsWith("rdesk://")) {'),
+    ('List<String>? urlLinkToCmdArgs(Uri uri) {', '''List<String>? urlLinkToCmdArgs(Uri uri) {
+  // The RDESK browser alias only accepts device actions, never configuration or credentials.
+  if (uri.scheme == 'rdesk' &&
+      (!const {'connect', 'file-transfer', 'view-camera', 'terminal', 'terminal-admin',
+               'port-forward', 'rdp'}.contains(uri.authority) ||
+       uri.hasQuery || uri.hasFragment ||
+       !RegExp(r'^/[a-zA-Z0-9][a-zA-Z0-9_-]*$').hasMatch(uri.path))) {
+    return null;
+  }''')])
+patch('flutter/lib/models/model.dart', [
+    ('if (url.startsWith(bind.mainUriPrefixSync()) &&',
+     'if ((url.startsWith(bind.mainUriPrefixSync()) || url.startsWith("rdesk://")) &&')])
+if target == 'android':
+    scheme = '<data android:scheme="rustdesk" />'
+    patch('flutter/android/app/src/main/AndroidManifest.xml', [
+        (scheme, scheme + '\n                <data android:scheme="rdesk" />')])
+elif target == 'macos':
+    patch('flutter/macos/Runner/Info.plist', [
+        ('<key>CFBundleURLSchemes</key>\n\t\t\t<array>',
+         '<key>CFBundleURLSchemes</key>\n\t\t\t<array>\n\t\t\t\t<string>rdesk</string>')])
+elif target == 'windows':
+    win = Path('src/platform/windows.rs')
+    source = win.read_text(encoding='utf-8')
+    # Reuse the upstream quoted command and literal batch %1 handling.
+    prefix = r'    reg add HKEY_CLASSES_ROOT\\{ext} '
+    start = source.index(prefix)
+    block = source[start:source.index('\n',source.index(r'\\shell\\open\\command /f /ve',start))]
+    assert '%%1' in block and 'URL Protocol' in block and '{nested_exe}' in block
+    alias = block.replace('{ext}', 'rdesk')
+    remove = r'    reg delete HKEY_CLASSES_ROOT\\{ext} /f'
+    patch(win, [
+        (block, block + '\n' + alias),
+        ('{rename_exe}\n{remove_meta_toml}', '{rename_exe}\n' +
+         alias.replace('{nested_exe}', '{rdesk_exe}') + '\n{remove_meta_toml}'),
+        ('remove_meta_toml = remove_meta_toml_cmd(is_msi.unwrap_or(true), &path),',
+         'rdesk_exe = escape_nested_cmd_ampersands(&exe),\n        remove_meta_toml = remove_meta_toml_cmd(is_msi.unwrap_or(true), &path),'),
+        (remove, remove + '\n' + r'    reg query HKEY_CLASSES_ROOT\\rdesk\\shell\\open\\command /ve | findstr /I /L /C:\"{app_name}.exe\" >nul && reg delete HKEY_CLASSES_ROOT\\rdesk /f')])
+    regs = Path('res/msi/Package/Components/Regs.wxs')
+    xml = regs.read_text(encoding='utf-8')
+    # Each alias lives in the same installer component as its original value.
+    for suffix in ('', r'\shell\open\command'):
+        key = '<RegistryKey Root="HKCR" Key="$(var.ProductLower)' + suffix + '">'
+        start = xml.index(key)
+        entry = xml[start:xml.index('</RegistryKey>',start)+len('</RegistryKey>')]
+        patch(regs, [(entry, entry + '\n\t\t\t\t' + entry.replace('$(var.ProductLower)', 'rdesk'))])
+else:
+    raise ValueError('Unknown RDESK platform')
