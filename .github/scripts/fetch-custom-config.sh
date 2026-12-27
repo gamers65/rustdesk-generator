@@ -58,3 +58,5 @@ if [ -f "$OUTPUT_DIR/profile-assets" ]; then
     test -s "$OUTPUT_DIR/logos/$f" || { echo "Missing profile image: $f" >&2; exit 1; }
   done
 fi
+
+printf '%s' "$CONFIG_RESPONSE" | python3 -c 'import json,sys;json.dump(json.load(sys.stdin).get("update"),sys.stdout)' > "$OUTPUT_DIR/update.json"

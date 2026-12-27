@@ -139,6 +139,7 @@ jobs:
             echo "Injected public key into src/common.rs"
           fi
           python3 generator-scripts/.github/scripts/mobile-branding.py macos
+          python3 generator-scripts/.github/scripts/profile-update.py
           echo "SKIP_BUILD=false" >> "$GITHUB_ENV"
 
       - name: Rename custom.txt to databk.txt in source
